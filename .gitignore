@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets
+.env
+
+# Runtime data (DB, snapshots, sample videos)
+data/
+*.db
+*.sqlite3
+
+# Model weights (downloaded/exported locally, never committed)
+models/*
+!models/.gitkeep
+*.pt
+*.onnx
+
+# Media
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.jpg
+*.jpeg
+*.png
+!docs/**/*.png
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

@@ -1,0 +1,4 @@
+# One-time tool dependencies: only needed to download YOLOv8n and export it to ONNX
+# (and to benchmark torch vs onnxruntime). The running app does NOT need these.
+ultralytics>=8.2
+onnx>=1.16
