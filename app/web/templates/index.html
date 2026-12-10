@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="grid">
+  <section>
+    <h2>Cameras <span class="muted">· {{ client.name }}</span></h2>
+    {% for cam in cameras %}
+    {% set on = running(cam.id) %}
+    <div class="card">
+      <div class="row">
+        <a class="title" href="/cameras/{{ cam.id }}">{{ cam.name }}</a>
+        <span class="badge {{ 'ok' if on else 'off' }}">{{ 'running' if on else 'stopped' }}</span>
+      </div>
+      <div class="muted small">{{ cam.source | mask_url }}</div>
+      <div class="muted small">
+        Zone: {{ 'yes (%d pts)' % cam.zone|length if cam.zone else 'whole frame' }} ·
+        Hours: {{ '%s–%s' % (cam.work_start.strftime('%H:%M'), cam.work_end.strftime('%H:%M')) if cam.work_start else 'not set' }}
+      </div>
+      <div class="actions">
+        <form method="post" action="/cameras/{{ cam.id }}/{{ 'stop' if on else 'start' }}">
+          <button class="{{ 'secondary' if on else 'primary' }}">{{ 'Stop' if on else 'Start' }}</button>
+        </form>
+        <a class="button secondary" href="/cameras/{{ cam.id }}">Live / zone</a>
+        <form method="post" action="/cameras/{{ cam.id }}/delete" onsubmit="return confirm('Delete camera and its events?')">
+          <button class="danger">Delete</button>
+        </form>
+      </div>
+    </div>
+    {% else %}
+    <p class="muted">No cameras yet. Add one below.</p>
+    {% endfor %}
+
+    <h3>Add camera</h3>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    <form class="card form" method="post" action="/cameras">
+      <label>Name <input name="name" required placeholder="Entrance"></label>
+      <label>Source
+        <input name="source" required placeholder="http://192.168.1.5:8080/video · 0 (webcam) · rtsp://… · path/to/video.mp4">
+      </label>
+      <div class="row">
+        <label>Work start <input type="time" name="work_start"></label>
+        <label>Work end <input type="time" name="work_end"></label>
+      </div>
+      <p class="muted small">Outside work hours any person triggers an <b>after_hours</b> alert. Leave empty to disable.</p>
+      <button class="primary">Add camera</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Recent events <a class="small" href="/events">all →</a></h2>
+    <div id="events" class="events"><p class="muted">Loading…</p></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Live feed: poll the JSON API every 5 s (a React frontend would call the same endpoint)
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  async function loadEvents() {
+    const list = await (await fetch('/api/events?limit=12')).json();
+    const box = document.getElementById('events');
+    if (!list.length) { box.innerHTML = '<p class="muted">No events yet.</p>'; return; }
+    box.innerHTML = list.map(e => `
+      <a class="event" href="${e.snapshot_url || '#'}" target="_blank">
+        ${e.snapshot_url ? `<img src="${e.snapshot_url}" loading="lazy" alt="snapshot">` : ''}
+        <div>
+          <span class="badge ${e.type === 'after_hours' ? 'alert' : 'warn'}">${esc(e.type)}</span>
+          <div class="small">camera #${e.camera_id} · ${e.persons} person(s) · ${Math.round(e.confidence * 100)}%</div>
+          <div class="muted small">${esc(e.created_at.replace('T', ' ').slice(0, 19))} · telegram: ${esc(e.alert_status)}</div>
+        </div>
+      </a>`).join('');
+  }
+  loadEvents(); setInterval(loadEvents, 5000);
+</script>
+{% endblock %}

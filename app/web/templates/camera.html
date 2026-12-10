@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}{{ camera.name }} · Guard AI{% endblock %}
+{% block content %}
+<div class="row">
+  <h2>{{ camera.name }} <span class="badge {{ 'ok' if running else 'off' }}">{{ 'running' if running else 'stopped' }}</span></h2>
+  <form method="post" action="/cameras/{{ camera.id }}/{{ 'stop' if running else 'start' }}">
+    <button class="{{ 'secondary' if running else 'primary' }}">{{ 'Stop' if running else 'Start' }}</button>
+  </form>
+</div>
+<p class="muted small">{{ camera.source | mask_url }} · <span id="status"></span></p>
+
+<div class="grid">
+  <section>
+    {% if running %}
+    <div class="stream">
+      <img id="stream" src="/api/cameras/{{ camera.id }}/stream" alt="live stream">
+      <canvas id="zone"></canvas>
+    </div>
+    <p class="muted small">Click on the video to draw a zone polygon (≥ 3 points), then Save.
+      People are checked by their feet position. Red box = in zone, green = outside.</p>
+    {% else %}
+    <div class="stream placeholder">Camera is stopped. Start it to see the live view and draw a zone.</div>
+    {% endif %}
+  </section>
+
+  <section class="card form">
+    <h3>Rules</h3>
+    <div class="row">
+      <label>Work start <input type="time" id="work_start" value="{{ camera.work_start.strftime('%H:%M') if camera.work_start else '' }}"></label>
+      <label>Work end <input type="time" id="work_end" value="{{ camera.work_end.strftime('%H:%M') if camera.work_end else '' }}"></label>
+    </div>
+    <p class="small">Zone: <span id="zone-info"></span></p>
+    <div class="actions">
+      <button class="primary" onclick="save()">Save</button>
+      <button class="secondary" onclick="pts = []; draw()">Clear zone</button>
+    </div>
+    <p id="msg" class="small"></p>
+    <p><a href="/events?camera_id={{ camera.id }}">Events of this camera →</a></p>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const cameraId = {{ camera.id }};
+  let pts = {{ (camera.zone or []) | tojson }};  // normalized [[x, y], ...]
+  const img = document.getElementById('stream'), canvas = document.getElementById('zone');
+
+  function draw() {
+    document.getElementById('zone-info').textContent = pts.length >= 3 ? `${pts.length} points` : 'whole frame';
+    if (!canvas) return;
+    canvas.width = img.clientWidth; canvas.height = img.clientHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!pts.length) return;
+    ctx.strokeStyle = '#ff0'; ctx.fillStyle = 'rgba(255,255,0,0.15)'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => i ? ctx.lineTo(x * canvas.width, y * canvas.height) : ctx.moveTo(x * canvas.width, y * canvas.height));
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    pts.forEach(([x, y]) => ctx.fillRect(x * canvas.width - 3, y * canvas.height - 3, 6, 6));
+  }
+
+  if (canvas) {
+    canvas.addEventListener('click', e => {
+      const r = canvas.getBoundingClientRect();
+      pts.push([+((e.clientX - r.left) / r.width).toFixed(3), +((e.clientY - r.top) / r.height).toFixed(3)]);
+      draw();
+    });
+    img.addEventListener('load', draw, { once: true });
+    window.addEventListener('resize', draw);
+  }
+  draw();
+
+  async function save() {
+    const v = id => document.getElementById(id).value || null;
+    const body = { zone: pts.length >= 3 ? pts : null, work_start: v('work_start'), work_end: v('work_end') };
+    const r = await fetch(`/api/cameras/${cameraId}`, {   // same JSON API as /docs
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const msg = document.getElementById('msg');
+    if (r.ok) {
+      msg.textContent = 'Saved ✓';
+      if (img) setTimeout(() => img.src = img.src.split('?')[0] + '?t=' + Date.now(), 1500); // worker restarted
+    } else {
+      msg.textContent = 'Error: ' + JSON.stringify((await r.json()).detail);
+    }
+  }
+
+  async function loadStatus() {
+    const s = await (await fetch(`/api/cameras/${cameraId}/status`)).json();
+    document.getElementById('status').textContent =
+      `${s.status} · ${s.analysis_fps} analyzed fps · ${s.events_created} events` + (s.error ? ` · ${s.error}` : '');
+  }
+  loadStatus(); setInterval(loadStatus, 3000);
+</script>
+{% endblock %}

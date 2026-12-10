@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Events · Guard AI{% endblock %}
+{% block content %}
+<h2>Events</h2>
+<form class="row filters" method="get">
+  <select name="camera_id">
+    <option value="">All cameras</option>
+    {% for c in cameras %}<option value="{{ c.id }}" {{ 'selected' if camera_id == c.id }}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <select name="type">
+    <option value="">All types</option>
+    {% for t in types %}<option value="{{ t }}" {{ 'selected' if type == t }}>{{ t }}</option>{% endfor %}
+  </select>
+  <button class="secondary">Filter</button>
+</form>
+
+<div class="gallery">
+  {% for e in events %}
+  <div class="card event-card">
+    {% if e.snapshot_path %}
+    <a href="/api/events/{{ e.id }}/snapshot" target="_blank"><img src="/api/events/{{ e.id }}/snapshot" loading="lazy" alt="snapshot"></a>
+    {% endif %}
+    <span class="badge {{ 'alert' if e.type == 'after_hours' else 'warn' }}">{{ e.type }}</span>
+    <div class="small">{{ names.get(e.camera_id, '#%d' % e.camera_id) }} · {{ e.persons }} person(s) · {{ '%d' % (e.confidence * 100) }}%</div>
+    <div class="muted small">{{ e.created_at.strftime('%Y-%m-%d %H:%M:%S') }} · telegram: {{ e.alert_status }}</div>
+  </div>
+  {% else %}
+  <p class="muted">No events.</p>
+  {% endfor %}
+</div>
+{% endblock %}

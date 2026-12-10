@@ -1,5 +1,8 @@
-"""Camera CRUD + start/stop processing."""
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+"""Camera CRUD + start/stop processing + live MJPEG stream."""
+import asyncio
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -65,6 +68,30 @@ def start_camera(camera: Camera = Depends(get_owned_camera)):
 def stop_camera(camera: Camera = Depends(get_owned_camera)):
     manager.stop(camera.id)
     return camera_status(camera)
+
+
+@router.get("/{camera_id}/stream", response_class=StreamingResponse)
+async def stream_camera(request: Request, camera: Camera = Depends(get_owned_camera)):
+    """Live MJPEG: the browser shows it in a plain <img>. Frames are the analyzed ones (with boxes),
+    so what you see is exactly what the AI sees."""
+    if not manager.is_running(camera.id):
+        raise HTTPException(409, "camera is not running")
+    camera_id = camera.id
+
+    async def frames():
+        last = None
+        while not await request.is_disconnected():
+            worker = manager.get(camera_id)
+            if worker is None:  # camera was stopped
+                break
+            jpeg = worker.latest_jpeg()
+            if jpeg is not None and jpeg is not last:  # only send new frames
+                last = jpeg
+                yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                       + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
+            await asyncio.sleep(0.05)  # async sleep: doesn't block other requests
+
+    return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
 @router.get("/{camera_id}/status", response_model=CameraStatus)

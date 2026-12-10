@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Guard AI{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">🛡️ Guard AI</a>
+    <nav>
+      <a href="/">Dashboard</a>
+      <a href="/events">Events</a>
+      <a href="/docs" target="_blank">API docs</a>
+    </nav>
+    <span id="health" class="muted"></span>
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+  <script>
+    // Small health badge in the top bar (uses the same /health endpoint as monitoring would)
+    async function loadHealth() {
+      try {
+        const h = await (await fetch('/health')).json();
+        document.getElementById('health').textContent =
+          `${h.cameras_running} running · RAM ${Math.round(h.ram_mb)} MB · ${h.status}`;
+      } catch { document.getElementById('health').textContent = 'offline'; }
+    }
+    loadHealth(); setInterval(loadHealth, 5000);
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

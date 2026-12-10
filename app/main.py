@@ -1,13 +1,16 @@
 """FastAPI application entry point.
 
-Run:  .venv\\Scripts\\python -m uvicorn app.main:app --port 8000
-Docs: http://127.0.0.1:8000/docs
+Run:  .venv\\Scripts\\python -m uvicorn app.main:app --port 8000 --timeout-graceful-shutdown 3
+      (--timeout-graceful-shutdown: open MJPEG streams never "finish", so don't wait for them on Ctrl+C)
+Dashboard: http://127.0.0.1:8000   Docs: http://127.0.0.1:8000/docs
 """
 import logging
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI
-from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api import cameras, events, system
 from app.api.deps import DEFAULT_CLIENT_ID
@@ -16,6 +19,7 @@ from app.db import Base, SessionLocal, engine
 from app.models import Client
 from app.services.camera_manager import manager
 from app.services.telegram import TelegramClient, TelegramNotifier
+from app.web import routes as web_routes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx logs full URLs, which contain the bot token
@@ -61,8 +65,5 @@ app = FastAPI(
 app.include_router(system.router)
 app.include_router(cameras.router)
 app.include_router(events.router)
-
-
-@app.get("/", include_in_schema=False)
-def root():
-    return RedirectResponse("/docs")  # replaced by the dashboard in Phase 4
+app.include_router(web_routes.router)
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"), name="static")
