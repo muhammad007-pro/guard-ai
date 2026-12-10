@@ -46,6 +46,7 @@ class Event(Base):
     persons: Mapped[int] = mapped_column(Integer)
     confidence: Mapped[float] = mapped_column(Float)  # highest person confidence in the frame
     snapshot_path: Mapped[str | None] = mapped_column(String(300), nullable=True)  # relative to SNAPSHOT_DIR
+    alert_status: Mapped[str] = mapped_column(String(10), default="none")  # none | sent | failed | dropped
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
 
     camera: Mapped[Camera] = relationship(back_populates="events")

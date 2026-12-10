@@ -15,8 +15,10 @@ from app.config import settings
 from app.db import Base, SessionLocal, engine
 from app.models import Client
 from app.services.camera_manager import manager
+from app.services.telegram import TelegramClient, TelegramNotifier
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx logs full URLs, which contain the bot token
 
 
 def init_db():
@@ -29,11 +31,25 @@ def init_db():
             db.commit()
 
 
+def init_telegram() -> TelegramNotifier | None:
+    """Alerts are optional: without a token the app still detects and stores events."""
+    if not (settings.telegram_bot_token and settings.telegram_chat_id):
+        logging.warning("Telegram not configured: alerts disabled")
+        return None
+    notifier = TelegramNotifier(TelegramClient(settings.telegram_bot_token, settings.telegram_chat_id))
+    notifier.start()
+    manager.event_hooks.append(notifier.on_event)
+    return notifier
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    app.state.notifier = init_telegram()
     yield
     manager.stop_all()  # stop camera threads cleanly on shutdown
+    if app.state.notifier:
+        app.state.notifier.stop()
 
 
 app = FastAPI(
