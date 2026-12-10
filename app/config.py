@@ -1,6 +1,8 @@
 """Central configuration, loaded from environment variables / .env file."""
 from pathlib import Path
+from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -13,7 +15,7 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{(BASE_DIR / 'data' / 'guard_ai.db').as_posix()}"
 
     # Telegram (empty = alerts disabled, app still works)
-    telegram_bot_token: str = ""
+    telegram_bot_token: str = Field("", repr=False)
     telegram_chat_id: str = ""
 
     # Detector
@@ -26,6 +28,13 @@ class Settings(BaseSettings):
     # Events
     alert_cooldown_sec: int = 60
     snapshot_dir: Path = BASE_DIR / "data" / "snapshots"
+
+    # VLM event descriptions (optional; off unless enabled AND a key is set)
+    vlm_enabled: bool = False
+    gemini_api_key: str = Field("", repr=False)  # repr=False: never shown if settings are printed
+    vlm_model: str = "gemini-3.5-flash-lite"
+    vlm_language: Literal["uz", "en"] = "en"
+    vlm_timeout_sec: float = 10.0
 
 
 settings = Settings()

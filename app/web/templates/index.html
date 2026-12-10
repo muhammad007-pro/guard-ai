@@ -66,6 +66,7 @@
         <div>
           <span class="badge ${e.type === 'after_hours' ? 'alert' : 'warn'}">${esc(e.type)}</span>
           <div class="small">camera #${e.camera_id} · ${e.persons} person(s) · ${Math.round(e.confidence * 100)}%</div>
+          ${e.description ? `<div class="desc small">📝 ${esc(e.description)}</div>` : ''}
           <div class="muted small">${esc(e.created_at.replace('T', ' ').slice(0, 19))} · telegram: ${esc(e.alert_status)}</div>
         </div>
       </a>`).join('');

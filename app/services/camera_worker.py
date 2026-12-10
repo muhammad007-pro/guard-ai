@@ -50,6 +50,7 @@ class CameraWorker(threading.Thread):
         self.status = "starting"
         self.error: str | None = None
         self.analysis_fps = 0.0
+        self.frames_analyzed = 0  # total, used by benchmarks
         self.events_created = 0
 
     # ---- control / read API (called from other threads) ----
@@ -117,6 +118,7 @@ class CameraWorker(threading.Thread):
                 self._create_event(event_type, result, annotated)
 
             analyzed += 1
+            self.frames_analyzed += 1
             if now - fps_window_start >= 5:
                 self.analysis_fps = round(analyzed / (now - fps_window_start), 2)
                 analyzed, fps_window_start = 0, now

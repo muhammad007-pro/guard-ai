@@ -26,10 +26,12 @@ This repository is a working MVP built to run on a **4 GB RAM laptop without a G
 - **Rules:** *person in zone* (polygon drawn in the browser) and *person after hours* (incl. overnight shifts)
 - **Per-camera cooldown** so one intruder ≠ 100 messages
 - **Telegram alerts** with an annotated snapshot, sent from a background queue with retries / rate-limit handling
+- **VLM event descriptions (optional):** a Vision-Language Model (Google Gemini) adds a short factual sentence
+  to each event, e.g. *"A person in a white shirt is standing near the door, holding a bag."*
 - **REST API** (FastAPI, auto docs at `/docs`): camera CRUD, start/stop, event list/filter, snapshots, health
 - **Dashboard** (Jinja2): live MJPEG stream with boxes, click-to-draw zone editor, event gallery
 - **Multi-tenant-ready data model:** `Client → Camera → Event`, every query is scoped by `client_id`
-- **32 pytest tests**, GitHub Actions CI (no model file or GPU needed for tests)
+- **44 pytest tests**, GitHub Actions CI (no model file, GPU or API key needed for tests)
 
 ## Architecture
 
@@ -53,7 +55,10 @@ flowchart LR
     Sources --> B1
     B5 -- event --> C1[(SQLite<br/>events)]
     B5 -- event --> C2[Snapshot .jpg]
-    B5 -- hook --> D1[Telegram queue] --> D2[Telegram Bot API]
+    B5 -- hook --> D1[Alert queue<br/>1 background thread]
+    D1 -- snapshot --> V1[VLM describer<br/>Gemini, optional]
+    V1 -- description --> C1
+    D1 --> D2[Telegram Bot API]
 
     subgraph API["FastAPI"]
         E1[REST /api/*]
@@ -164,6 +169,87 @@ Sample video: [intel-iot-devkit/sample-videos](https://github.com/intel-iot-devk
 
 Without a token the app still detects and stores events; alerts are simply disabled.
 
+## VLM event descriptions
+
+When an event fires, the annotated snapshot can be sent to a **Vision-Language Model**. The model writes 1-2 short
+factual sentences, which are saved in `Event.description`, added to the Telegram caption (📝) and shown on the
+dashboard and events page. Real output from the benchmark (`VLM_LANGUAGE=uz`):
+
+> *Bir kishi xonaning o'rtasida oq ko'ylak va kulrang bosh kiyimda turibdi.*
+> ("A person in a white shirt and a grey head covering is standing in the middle of the room.")
+
+**Enable it** in `.env` (get a key in [Google AI Studio](https://aistudio.google.com/)):
+
+```env
+VLM_ENABLED=true
+GEMINI_API_KEY=...
+VLM_MODEL=gemini-3.5-flash-lite
+VLM_LANGUAGE=uz        # uz | en
+```
+
+**How it works**
+
+```mermaid
+flowchart LR
+    E[Camera worker<br/>creates event] -- "enqueue (µs)" --> Q[Alert queue]
+    Q --> W[Alert worker thread]
+    W -- "snapshot, ≤640 px" --> V[VisionDescriber.describe]
+    V -- "1-2 sentences or error" --> W
+    W -- description --> DB[(Event.description)]
+    W -- "caption + 📝" --> T[Telegram]
+```
+
+- **Interface + implementation:** `VisionDescriber` (abstract `describe(jpeg) -> str`) and `GeminiDescriber`
+  (`app/services/describer.py`). OpenAI or a self-hosted model is one more class; nothing else changes.
+- **Provider:** official [`google-genai`](https://pypi.org/project/google-genai/) SDK, `models.generate_content`,
+  model `gemini-3.5-flash-lite`. Model choice was checked against the Gemini docs and the live model list for the
+  key. Docs: *"For any new projects, use our latest models: Gemini 4 Hydrogen or 3.5 Flash-Lite"*. It is stable, free
+  tier, and the fastest option.
+- **Never slows the camera:** it runs in the existing alert thread. Camera workers only enqueue.
+- **Bounded time:** the SDK HTTP timeout is 10 s (verified: a hanging server fails at 10.2 s with `ReadTimeout`),
+  with one attempt only and no retries.
+- **Graceful degradation:** if `VLM_ENABLED=false`, the key is missing, the SDK is absent, the API fails (seen in
+  testing: `503 UNAVAILABLE`, server disconnects), or the timeout hits, then `description` stays empty and the
+  Telegram alert is sent anyway. `/health` reports `vlm`, `vlm_described`, `vlm_failed`.
+- **Prompt rules:** the model describes only people and their actions (position, movement, clothing, carried
+  objects). It refers to each person neutrally (`a person` / `bir kishi`) and is told **not** to guess identity,
+  name, age, gender, ethnicity, religion, health, emotions or intentions. Output is collapsed to plain text, capped
+  at 300 characters, HTML-escaped on the dashboard and sent to Telegram without `parse_mode`.
+- **The key never leaks:** it goes in a request header (not a URL), is hidden from `repr(settings)`, SDK HTTP loggers
+  are muted, and error logs contain only the exception type and HTTP code. A check confirmed the key is in no log
+  and no repo file.
+
+**Measured on the 4 GB Celeron** (`scripts/bench_vlm.py`: real API, temp DB, no Telegram):
+
+| Metric | Result |
+|---|---|
+| VLM latency, in the running pipeline (16 calls) | median **2.05 s**, mean 2.08 s, max 2.77 s, 0 failures |
+| VLM latency, standalone (4 calls) | median 1.81 s (one cold-start call: 6.0 s) |
+| Camera analyzed FPS, VLM **off** (2 runs × 60 s) | **2.52** fps (runs: 2.55, 2.48) |
+| Camera analyzed FPS, VLM **on** (2 runs × 60 s, an event every ~5 s) | **2.58** fps (runs: 2.62, 2.55) |
+| Process RAM, off → on | 188 → 190 MB |
+
+The FPS difference (+2.6 %) is within the run-to-run spread (0.07 fps), so **VLM does not reduce camera FPS**.
+Runs alternated off/on/on/off to cancel drift. An earlier single off/on pair showed −4.8 % (2.54 → 2.42),
+which turned out to be noise. The cost of a description is about **2 s of extra alert latency**, because the
+Telegram message waits for the description so it can go out as one message. It costs no detection throughput.
+
+> VLM output is an assistive summary and can be wrong (e.g. clothing colors, "running" vs "walking").
+> The snapshot is the evidence. The description is not.
+
+## Privacy
+
+- **Snapshots leave the machine only when VLM is enabled.** With `VLM_ENABLED=false` (the default), nothing is
+  sent to any AI provider. Telegram alerts are a separate, also optional, channel.
+- When enabled, each event snapshot (downscaled to ≤640 px) is sent to Google's Gemini API, a **third-party
+  service**. On the **free tier**, Google's pricing page lists *"Used to improve our products: Yes"*. On the paid
+  tier it is *"No"*. Don't send real customer footage through the free tier.
+- The prompt forbids inferring identity or sensitive traits, but the image itself still shows people. Many
+  jurisdictions require informing people about camera surveillance and about processing by third parties.
+- **For production, a self-hosted VLM** (an open-weights vision-language model on the client's own server or GPU)
+  is the privacy-preserving option: no footage leaves the premises. Thanks to the `VisionDescriber` interface it is
+  a drop-in replacement.
+
 ## Use an Android phone as a camera
 
 1. Install **IP Webcam** (Google Play) on the phone. Phone and PC must be on the **same Wi-Fi**.
@@ -219,6 +305,8 @@ If the stream drops, the worker reconnects automatically every 5 s.
 4. **Multi-GPU / batching:** a central inference service batching frames from many cameras
 5. **Dealer channel:** `Platform → Dealer → Client → Camera` hierarchy, dealer panel, billing per camera
 6. More rules: loitering time, line crossing, people counting; tracking (ByteTrack) to alert once per person
+7. **Self-hosted VLM** behind the same `VisionDescriber` interface; send the photo alert first and edit the
+   caption when the description arrives (zero added alert latency)
 
 ## Project structure
 
@@ -229,11 +317,11 @@ app/
   schemas.py           Pydantic API contract + validation
   rules.py             after-hours, zone rule, cooldown
   vision/              motion gate, ONNX detector, zones, drawing, pipeline
-  services/            camera worker thread, camera manager, Telegram notifier
+  services/            camera worker thread, camera manager, alert worker, Telegram client, VLM describer
   api/                 REST routers (cameras, events, health) + tenant dependency
   web/                 Jinja2 templates + CSS
-scripts/               export_onnx, run_detector, bench_backends, check_telegram
-tests/                 pytest (32 tests)
+scripts/               export_onnx, run_detector, bench_backends, bench_vlm, check_telegram
+tests/                 pytest (44 tests)
 docs/                  screenshots
 ```
 

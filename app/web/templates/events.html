@@ -22,6 +22,7 @@
     {% endif %}
     <span class="badge {{ 'alert' if e.type == 'after_hours' else 'warn' }}">{{ e.type }}</span>
     <div class="small">{{ names.get(e.camera_id, '#%d' % e.camera_id) }} · {{ e.persons }} person(s) · {{ '%d' % (e.confidence * 100) }}%</div>
+    {% if e.description %}<p class="desc" title="AI-generated description">📝 {{ e.description }}</p>{% endif %}
     <div class="muted small">{{ e.created_at.strftime('%Y-%m-%d %H:%M:%S') }} · telegram: {{ e.alert_status }}</div>
   </div>
   {% else %}

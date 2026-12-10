@@ -75,6 +75,7 @@ class EventRead(BaseModel):
     persons: int
     confidence: float
     alert_status: str
+    description: str | None = None
     created_at: datetime
     snapshot_path: str | None = Field(None, exclude=True)
 
