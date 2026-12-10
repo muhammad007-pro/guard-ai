@@ -1,6 +1,14 @@
 # 🛡️ Guard AI
 
-![tests](https://github.com/muhammad007-pro/guard-ai/actions/workflows/tests.yml/badge.svg)
+<p align="center">
+  <img src="docs/dashboard.png" alt="Guard AI dashboard: cameras and recent events with snapshots" width="76%">
+  &nbsp;
+  <img src="docs/telegram_alerts.png" alt="Telegram photo alerts sent by Guard AI" width="19%">
+</p>
+
+[![tests](https://github.com/muhammad007-pro/guard-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/muhammad007-pro/guard-ai/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
+[![Model: AGPL-3.0](https://img.shields.io/badge/YOLOv8%20weights-AGPL--3.0-orange.svg)](#license)
 
 **AI video security for small businesses.** Guard AI connects to the cameras a shop or restaurant already has
 (IP/RTSP, USB, even an Android phone), detects people with YOLOv8n **on an ordinary CPU**, and sends the owner a
@@ -201,8 +209,7 @@ If the stream drops, the worker reconnects automatically every 5 s.
 - Threads in one process: good for a few cameras (ONNX Runtime and OpenCV release the GIL), not for 50.
 - No authentication on the dashboard: run it on `127.0.0.1` only.
 - Tables are created with `create_all`. Schema changes need Alembic.
-- **License note:** YOLOv8 weights are AGPL-3.0 (Ultralytics). A closed-source commercial product needs an
-  Ultralytics Enterprise license or an Apache/MIT-licensed detector (the ONNX interface makes the swap simple).
+- The YOLOv8 weights are AGPL-3.0, not MIT. See [License](#license).
 
 ## Roadmap
 
@@ -227,4 +234,25 @@ app/
   web/                 Jinja2 templates + CSS
 scripts/               export_onnx, run_detector, bench_backends, check_telegram
 tests/                 pytest (32 tests)
+docs/                  screenshots
 ```
+
+## License
+
+**Code: MIT.** All source code in this repository is released under the [MIT License](LICENSE).
+
+**Model weights: AGPL-3.0. The MIT license does NOT cover them.**
+The YOLOv8n weights (`yolov8n.pt` and the exported `yolov8n_320.onnx`) and the
+[Ultralytics](https://github.com/ultralytics/ultralytics) library used to export them are licensed by
+Ultralytics under **[AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html)**.
+
+- The weights are **not included** in this repository. `scripts/export_onnx.py` downloads them from Ultralytics
+  on your machine.
+- If you use the weights, their AGPL-3.0 terms apply to you, separately from this repository's MIT license.
+- For a closed-source or commercial product, get an
+  [Ultralytics Enterprise License](https://www.ultralytics.com/license) or replace the detector with a model under
+  a permissive license. `app/vision/detector.py` only needs an ONNX model with the same output format, so the
+  swap touches one file.
+
+The screenshots and the sample video come from Intel's
+[sample-videos](https://github.com/intel-iot-devkit/sample-videos) repository.
