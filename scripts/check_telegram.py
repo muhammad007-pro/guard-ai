@@ -1,6 +1,6 @@
 """Check Telegram config: sends one text message (and a photo, if a path is given).
 
-    python scripts/test_telegram.py [path/to/image.jpg]
+    python scripts/check_telegram.py [path/to/image.jpg]
 """
 import sys
 from pathlib import Path
@@ -14,7 +14,7 @@ if not (settings.telegram_bot_token and settings.telegram_chat_id):
 
 client = TelegramClient(settings.telegram_bot_token, settings.telegram_chat_id)
 photo = Path(sys.argv[1]) if len(sys.argv) > 1 else None
-r = client.send("✅ Guard AI: Telegram alerts are working", photo)
+r = client.send("вњ… Guard AI: Telegram alerts are working", photo)
 ok = r.status_code == 200
 # Print only the Telegram error description, never the URL (it contains the token)
 print("OK" if ok else f"FAILED {r.status_code}: {r.json().get('description')}")
